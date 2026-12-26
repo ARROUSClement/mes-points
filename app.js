@@ -26,6 +26,10 @@ const weights = () => St.all('p-').filter(w => w.d && w.kg > 0).map(w => ({d: w.
 const curKg = () => { const t = E.trend(weights()); return t.length ? t[t.length - 1].t : profile().kg; };
 const planDoc = () => St.get('plan') || {adj: 0, weeks: {}};
 const today = () => E.today();
+/* Meal prep : on peut planifier jusqu’à 7 jours à l’avance. */
+const PLAN = 7, maxDay = () => E.addDays(today(), PLAN);
+const dayName = d => d === today() ? 'Aujourd’hui' : d === E.addDays(today(), 1) ? 'Demain' : d === E.addDays(today(), -1) ? 'Hier' : dateFr(d);
+const dayChips = (sel, skip) => `<div class="chips">${Array.from({length: PLAN + 1}, (_, i) => E.addDays(today(), i)).filter(d => d !== skip).map(d => `<button type="button" data-act="pday" data-v="${d}" aria-pressed="${sel.includes(d)}">${d <= E.addDays(today(), 1) ? dayName(d) : dateFr(d, {weekday: 'short', day: 'numeric'})}</button>`).join('')}</div>`;
 function compute(p, adj) { const x = E.plan(p, curKg(), adj); return {daily: x.daily, reserve: x.reserve, atFloor: !!x.atFloor, maintain: !!x.maintain, target: Math.round(x.target), maint: Math.round(x.maint)}; }
 function budget(d) {
   const w = planDoc().weeks || {}, mon = E.week(d)[0];
@@ -62,7 +66,7 @@ function reserveLeft(d) {
 /* Vue du jour */
 function plate(s) {
   const tot = Math.max(1, s.b.daily + s.sport), f = Math.min(1, s.eaten / tot), C = 2 * Math.PI * 122, over = s.left < 0;
-  return `<svg class="plate" viewBox="0 0 440 300" role="img" aria-label="${pl(Math.abs(s.left))} ${over ? 'au-delà du budget du jour' : 'restants aujourd’hui'}">
+  return `<svg class="plate" viewBox="0 0 440 300" role="img" aria-label="${pl(Math.abs(s.left))} ${over ? 'au-delà du budget du jour' : 'restants'}">
 <g fill="var(--deep)"><path d="M28 48v62q0 20 14 24v118q0 12 9 12t9-12V134q14-4 14-24V48h-7v52h-9V48h-9v52h-9V48z"/><path d="M378 48c-20 14-28 58-22 112h14v92q0 12 9 12t9-12V48z"/></g>
 <ellipse cx="226" cy="162" rx="137" ry="134" fill="var(--deep)"/><circle cx="220" cy="150" r="137" fill="#fff"/><circle cx="220" cy="150" r="122" fill="none" stroke="#f3dfd9" stroke-width="16"/>
 <circle cx="220" cy="150" r="122" fill="none" stroke="${over ? '#f5b301' : '#1d6b3c'}" stroke-width="16" stroke-dasharray="${f * C} ${C}" transform="rotate(-90 220 150)"/><circle cx="220" cy="150" r="98" fill="#fff" stroke="#f3dfd9" stroke-width="2"/>
@@ -70,15 +74,15 @@ function plate(s) {
 }
 const I = p => `<svg width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
 function vJour() {
-  const d = S.day, s = dayState(d), rl = reserveLeft(d), t = today(), title = d === t ? 'Aujourd’hui' : d === E.addDays(t, -1) ? 'Hier' : dateFr(d);
+  const d = S.day, s = dayState(d), rl = reserveLeft(d), t = today(), title = dayName(d);
   const groups = Object.keys(MEALS).map(m => [m, s.x.foods.filter(f => f.m === m)]).filter(g => g[1].length);
   const streak = E.streak(Object.fromEntries(St.all('j-').map(x => [x.id.slice(2), day(x.id.slice(2))])), t);
-  return `<section class="hero"><div class="wrap"><div class="day"><button data-act="day" data-v="-1" aria-label="Jour précédent">‹</button><h1>${esc(title)}</h1><button data-act="day" data-v="1" aria-label="Jour suivant" ${d >= t ? 'disabled' : ''}>›</button></div>
+  return `<section class="hero"><div class="wrap"><div class="day"><button data-act="day" data-v="-1" aria-label="Jour précédent">‹</button><h1>${esc(title)}</h1><button data-act="day" data-v="1" aria-label="Jour suivant" ${d >= maxDay() ? 'disabled' : ''}>›</button></div>
 ${plate(s)}
 <div class="res"><span>Réserve cheat meal</span><span>${Math.max(0, rl)} sur ${s.b.reserve} cette semaine</span></div><div class="bar"><i style="width:${s.b.reserve ? Math.max(0, Math.min(100, rl / s.b.reserve * 100)) : 0}%"></i></div>
 <div class="do"><button data-act="eat">${I('<path d="M8 3v22M4 3v6a4 4 0 008 0V3M21 25V3c-4 3-5 8-4 13h4"/>')}Manger</button><button data-act="move">${I('<circle cx="17" cy="5" r="2.5"/><path d="M6 13l5-4 5 2 2 5 5 1M14 11l-3 6 5 3 1 6M10 18l-2 4H4"/>')}Bouger</button><button data-act="weigh">${I('<rect x="4" y="4" width="20" height="20" rx="5"/><path d="M9 12a7 7 0 0110 0M14 12l2-3"/>')}Me peser</button></div></div></section>
 <div class="wrap">${rl < 0 ? `<div class="note"><p><b>La réserve de la semaine est dépassée de ${pl(-rl)}.</b> Ça arrive. Reprends ton budget normal demain, sans sauter de repas pour compenser.</p></div>` : ''}
-${groups.map(([m, fs]) => `<h2>${MEALS[m]}</h2>${fs.map(f => `<button class="row" data-act="edit" data-v="${esc(f.i)}"><span>${esc(f.n)}<small>${f.g ? nf(f.g, 0) + ' g' : '1 part'}</small></span><span class="pt">${f.pts}</span></button>`).join('')}<button class="alt" style="margin-top:10px" data-act="favmeal" data-v="${m}">Garder comme repas type</button>`).join('') || `<h2>Rien de noté pour ce jour</h2><p class="mute">Touche « Manger » pour ajouter ton premier aliment. Fruits et légumes nature sont à 0 point.</p>`}
+${groups.map(([m, fs]) => `<h2>${MEALS[m]}</h2>${fs.map(f => `<button class="row" data-act="edit" data-v="${esc(f.i)}"><span>${esc(f.n)}<small>${f.g ? qty(f, f.g) : '1 part'}</small></span><span class="pt">${f.pts}</span></button>`).join('')}<button class="alt" style="margin-top:10px" data-act="copymeal" data-v="${m}">Copier sur d’autres jours</button> <button class="alt" style="margin-top:10px" data-act="favmeal" data-v="${m}">Garder comme repas type</button>`).join('') || `<h2>${d > t ? 'Rien de prévu pour ce jour' : 'Rien de noté pour ce jour'}</h2><p class="mute">${d > t ? 'Prépare tes repas à l’avance : ils compteront ce jour-là. ' : ''}Touche « Manger » pour ajouter ton premier aliment. Fruits et légumes nature sont à 0 point.</p>`}
 ${s.x.sports.length ? `<h2>Sport</h2>${s.x.sports.map(a => `<button class="row" data-act="delsport" data-v="${esc(a.i)}" aria-label="Supprimer ${esc(a.n)}"><span>${esc(a.n)}<small>${a.min} min, environ ${a.kcal} kcal. Toucher pour supprimer</small></span><span class="pt plus">+${a.pts}</span></button>`).join('')}` : ''}
 <h2>Eau et pas</h2><div class="row"><div>Eau<small>${nf(s.x.water * .25, 2)} l</small></div><button class="alt" data-act="water" data-v="-1" aria-label="Retirer un verre">−</button><span class="pt">${s.x.water}</span><button class="alt" data-act="water" data-v="1" aria-label="Ajouter un verre de 25 cl">+</button></div>
 <button class="row" data-act="steps"><span>Pas<small>Pour ton suivi, sans points : ils comptent déjà dans ton activité</small></span><span class="pt">${s.x.steps ? nf(s.x.steps, 0) : 'Ajouter'}</span></button>
@@ -88,7 +92,7 @@ ${streak > 1 ? `<p class="mute" style="margin-top:20px">${streak} jours notés d
 /* Suivi */
 function vSuivi() {
   const p = profile(), ws = weights(), tr = E.trend(ws), pd = planDoc(), t = today(), cur = curKg(), start = pd.startKg || p.kg, eta = E.eta(p, ws, t);
-  const wk = E.week(S.week || t), b = budget(wk[0]), ds = wk.map(d => ({d, ...dayState(d)})), sum = k => ds.reduce((a, x) => a + x[k], 0);
+  const wk = E.week(S.week || t), b = budget(wk[0]), ds = wk.filter(d => d <= t).map(d => ({d, ...dayState(d)})), sum = k => ds.reduce((a, x) => a + x[k], 0);
   const mins = ds.reduce((a, x) => a + x.x.sports.reduce((q, s) => q + s.min, 0), 0), noted = ds.filter(x => x.x.foods.some(f => f.m !== 'cheat')).length, wp = tr.filter(x => x.d >= wk[0] && x.d <= wk[6]);
   const dw = wp.length > 1 ? Math.round((wp[wp.length - 1].t - wp[0].t) * 10) / 10 || 0 : 0;
   const wa = ws.filter(w => w.waist > 0), lost = start - cur;
@@ -153,7 +157,7 @@ const favs = () => St.all('f-').filter(f => Array.isArray(f.items) || (f.food &&
 const AISLE = {'Fruits': 'Fruits et légumes', 'Légumes': 'Fruits et légumes', 'Viandes et poissons': 'Boucherie et poisson', 'Oeufs et laitages': 'Frais'};
 const mine = () => St.all('m-').filter(r => typeof r.n === 'string').map(r => { const por = Math.max(1, n0(r.por)), ing = objs(r.ing).map(i => ({...i, g: n0(i.g)})); return {...r, t: TYPES[r.t] ? r.t : 'repas', min: n0(r.min), por, full: ing, ing: ing.map(i => ({...i, g: i.g / por})), st: Array.isArray(r.st) ? r.st : [], perso: true}; });
 const allRecipes = () => [...mine(), ...RECIPES], findR = id => allRecipes().find(x => x.id === id), isFav = id => !!St.get('q-' + id);
-const ingOf = (f, g) => ({n: f.n, g, k: f.k, s: f.s, a: f.a, p: f.p, f: f.f, z: f.z || 0, r: AISLE[f.c] || 'Épicerie'});
+const ingOf = (f, g) => ({n: f.n, g, k: f.k, s: f.s, a: f.a, p: f.p, f: f.f, z: f.z || 0, r: AISLE[f.c] || 'Épicerie', ...(f.sp ? {sp: true} : {})});
 function recipeList() {
   const left = Math.max(0, dayState(today()).left), cut = x => x.length > 3 ? x.replace(/[sx]$/, '') : x, w = plain(S.rq || '').split(/[^a-z0-9]+/).filter(Boolean);
   const rs = allRecipes().map(r => ({r, p: E.recipePoints(r), q: isFav(r.id)})).filter(x => {
@@ -163,6 +167,19 @@ function recipeList() {
   }).sort((a, b) => b.q - a.q || b.p - a.p);
   return rs.map(x => `<button class="row" data-act="recipe" data-v="${esc(x.r.id)}"><span>${esc(x.r.n)}<small>${[nf(x.r.min, 0) + ' min', x.r.veg && 'végétarien', x.q && 'favorite', x.r.perso && 'ma recette'].filter(Boolean).join(', ')}</small></span><span class="pt">${x.p}</span></button>`).join('') || `<p class="mute">${w.length ? 'Aucune recette trouvée avec ces mots.' : S.rf === 'fav' ? 'Pas encore de favorite. Ouvre une recette et touche « Mettre en favorite ».' : S.rf === 'mes' ? 'Pas encore de recette à toi. Touche « Créer une recette » pour ajouter la première.' : 'Aucune idée ne correspond. Désactive « Dans mes points » : ta réserve peut couvrir le reste, et un vrai repas vaut mieux que rien.'}</p>`;
 }
+/* Cuillères : grammes pour [c. à soupe, c. à café] rase à légèrement bombée, d'après le début du nom. */
+const SPOONS = [[/^huile/, 10, 4], [/^beurre de cacah/, 15, 5], [/^(beurre|margarine)/, 15, 5], [/^creme (fraiche|legere|liquide|epaisse)/, 20, 7], [/^(vinaigrette)/, 12, 4], [/^ketchup/, 17, 6], [/^(miel|sirop(?! dilue)|confiture|gelee|pate a tartiner|pesto|houmous|guacamole|tzatziki|sauce tomate)/, 20, 7], [/^(sauce|mayonnaise|moutarde|vinaigre|lait de coco|tapenade|puree de|pate de curry|concentre|fromage frais|tahin)/, 15, 5], [/^sucre/, 12, 4], [/^(farine|parmesan|graines|flocons d|muesli)/, 10, 3], [/^cacao/, 8, 3], [/^(curry|cannelle|paprika|epices)/, 6, 2]];
+const spoon = f => { const t = plain(f.n), s = SPOONS.find(x => x[0].test(t)); return s ? [s[1], s[2]] : f.sp ? [15, 5] : null; };
+const isSpoon = u => /^[\d/,½ ]+c\. à |^[\d/,½ ]+cuill/.test(u[0]);
+for (const f of FOODS) { const s = spoon(f); if (s && f.u) f.u = f.u.map(u => { if (!isSpoon(u)) return u; const n = parseFloat(u[0]) || 1, c = /café/.test(u[0]); return [`${n} c. à ${c ? 'café' : 'soupe'}`, n * s[c ? 1 : 0]]; }); }
+/* Quantité en grammes → nombre de cuillères si ça tombe juste (à la demie près). */
+function toSpoons(f, g) {
+  const s = spoon(f); if (!s || !(g > 0)) return [0, 0];
+  for (const k of [0, 1]) { const n = Math.round(g / s[k] * 2) / 2; if (n >= .5 && n <= 12 && Math.abs(n * s[k] - g) < .26) return k ? [0, n] : [n, 0]; }
+  return [0, 0];
+}
+const half = n => n === .5 ? '½' : nf(n, 1);
+const qty = (f, g) => { const [a, b] = toSpoons(f, g); return nf(g, 1) + ' g' + (a ? `, ${half(a)} c. à soupe` : b ? `, ${half(b)} c. à café` : ''); };
 const portion = f => Array.isArray(f.u) && f.u[0] && +f.u[0][1] > 0 ? [f.u[0][0], +f.u[0][1]] : ['100 g', 100];
 const foodRow = f => { const u = portion(f); return `<button class="row" data-act="pick" data-v="${esc(f.id)}"><span>${esc(f.n)}<small>${esc(u[0])}, ${u[1]} g</small></span><span class="pt">${E.foodPoints(f, u[1])}</span></button>`; };
 function searchFoods(q) {
@@ -176,39 +193,41 @@ function results(q) {
     const fv = favs(), cnt = new Map();
     for (let i = 0; i < 30; i++) for (const f of day(E.addDays(today(), -i)).foods) if (f.x) { const c = cnt.get(f.n) || {f, c: 0}; c.c++; cnt.set(f.n, c); }
     const rec = [...cnt.values()].sort((a, b) => b.c - a.c).slice(0, 8), y = day(E.addDays(S.day, -1)).foods.filter(f => f.m === S.sheet.m), yp = y.reduce((a, f) => a + f.pts, 0);
-    return `${y.length ? `<button class="row" data-act="yesterday"><span><b>Comme hier</b><small>${esc(y.map(f => f.n).join(', '))}</small></span><span class="pt">${yp}</span></button>` : ''}
+    return `${y.length ? `<button class="row" data-act="yesterday"><span><b>${S.day === today() ? 'Comme hier' : 'Comme la veille'}</b><small>${esc(y.map(f => f.n).join(', '))}</small></span><span class="pt">${yp}</span></button>` : ''}
 ${fv.length ? `<h2>Favoris et repas types</h2>${fv.map(f => f.items ? `<div class="row"><button data-act="addmeal" data-v="${esc(f.id)}" style="flex:1;text-align:left;padding:0"><b>${esc(f.n)}</b><small>${esc(f.items.map(x => x.n).join(', '))}</small></button><span class="pt">${f.items.reduce((a, x) => a + x.pts, 0)}</span><button data-act="delfav" data-v="${esc(f.id)}" aria-label="Retirer ${esc(f.n)} des repas types">×</button></div>` : foodRow(f.food)).join('')}` : ''}
-${rec.length ? `<h2>Souvent mangés</h2>${rec.map(x => `<button class="row" data-act="again" data-v="${esc(x.f.i)}"><span>${esc(x.f.n)}<small>${nf(x.f.g, 0)} g</small></span><span class="pt">${x.f.pts}</span></button>`).join('')}` : `<h2>Pour démarrer</h2>${FOODS.filter((f, i) => i % Math.ceil(FOODS.length / 10) === 3).map(foodRow).join('')}`}`;
+${rec.length ? `<h2>Souvent mangés</h2>${rec.map(x => `<button class="row" data-act="again" data-v="${esc(x.f.i)}"><span>${esc(x.f.n)}<small>${qty(x.f, x.f.g)}</small></span><span class="pt">${x.f.pts}</span></button>`).join('')}` : `<h2>Pour démarrer</h2>${FOODS.filter((f, i) => i % Math.ceil(FOODS.length / 10) === 3).map(foodRow).join('')}`}`;
   }
   const r = searchFoods(q).slice(0, 40).map(f => ({f}));
   return r.map(x => foodRow(x.f)).join('') || `<p class="mute">Aucun aliment trouvé. Recopie les valeurs de l’étiquette avec « Saisir les valeurs ».</p>`;
 }
 const SHEETS = {
   eat: o => head('Manger') + `<div class="in">${mealChips(o.m)}<input id="q" type="search" placeholder="Chercher un aliment" aria-label="Chercher un aliment" autocomplete="off" value="${esc(o.q)}"><button class="alt" style="width:100%;margin:10px 0 4px" data-act="custom">Saisir les valeurs d’une étiquette</button><div id="res">${results(o.q || '')}</div></div>`,
-  food: o => { const f = o.f, isF = favs().some(x => x.food && x.food.id === f.id); return head(f.n) + `<div class="in">${mealChips(o.m)}${f.u?.length ? `<div class="chips">${f.u.map(u => `<button data-act="unit" data-v="${esc(u[1])}">${esc(u[0])}</button>`).join('')}</div>` : ''}<label>Quantité (g ou ml)<input id="g" inputmode="decimal" value="${esc(o.g)}"></label><div class="sim"><span class="num" id="g-p">0</span><p id="g-t" style="margin:0"></p></div><button class="go" data-act="${o.i ? 'savefood' : 'addfood'}">${o.i ? 'Enregistrer' : 'Ajouter au journal'}</button><div class="chips" style="margin-top:12px"><button data-act="fav" aria-pressed="${isF}">${isF ? 'Dans tes favoris' : 'Mettre en favori'}</button>${o.i ? '<button data-act="delfood">Supprimer du journal</button>' : ''}${f.perso ? '<button data-act="delcustom">Supprimer cet aliment</button>' : ''}</div><p class="mute">Pour 100 g : ${nf(f.k, 0)} kcal, sucres ${nf(f.s)} g, saturés ${nf(f.a)} g, protéines ${nf(f.p)} g, fibres ${nf(f.f)} g.${f.z ? ' Fruit ou légume nature : 0 point.' : ''}</p></div>`; },
+  food: o => { const f = o.f, isF = favs().some(x => x.food && x.food.id === f.id); return head(f.n) + `<div class="in">${mealChips(o.m)}${spoon(f) ? ['Cuillères à soupe', 'Cuillères à café'].map((n, k) => `<div class="row"><div>${n}<small>${nf(spoon(f)[k])} g l’une</small></div><button class="alt" data-act="spoon" data-v="${k}-" aria-label="Retirer : ${n}">−</button><span class="pt" id="sp-${k}" aria-live="polite">0</span><button class="alt" data-act="spoon" data-v="${k}+" aria-label="Ajouter : ${n}">+</button></div>`).join('') + '<div style="height:14px"></div>' : ''}${f.u?.some(u => !(spoon(f) && isSpoon(u))) ? `<div class="chips">${f.u.filter(u => !(spoon(f) && isSpoon(u))).map(u => `<button data-act="unit" data-v="${esc(u[1])}">${esc(u[0])}</button>`).join('')}</div>` : ''}<label>Quantité (g ou ml)<input id="g" inputmode="decimal" value="${esc(o.g)}"></label><div class="sim"><span class="num" id="g-p">0</span><p id="g-t" style="margin:0"></p></div><button class="go" data-act="${o.i ? 'savefood' : 'addfood'}">${o.i ? 'Enregistrer' : 'Ajouter au journal'}</button><div class="chips" style="margin-top:12px"><button data-act="fav" aria-pressed="${isF}">${isF ? 'Dans tes favoris' : 'Mettre en favori'}</button>${o.i ? '<button data-act="delfood">Supprimer du journal</button>' : ''}${f.perso ? '<button data-act="delcustom">Supprimer cet aliment</button>' : ''}</div><p class="mute">Pour 100 g : ${nf(f.k, 0)} kcal, sucres ${nf(f.s)} g, saturés ${nf(f.a)} g, protéines ${nf(f.p)} g, fibres ${nf(f.f)} g.${f.z ? ' Fruit ou légume nature : 0 point.' : ''}</p></div>`; },
   fixed: o => head(o.f.n) + `<div class="in">${mealChips(o.m)}<p>Une part, ${pl(o.f.pts)}.</p><button class="go" data-act="savefixed">Enregistrer</button><button class="alt" style="width:100%;margin-top:10px" data-act="delfood">Supprimer du journal</button></div>`,
-  custom: () => head('Saisir une étiquette') + `<form class="in" data-form="custom" novalidate><p class="mute">Recopie la colonne « pour 100 g ». Les fibres peuvent rester vides.</p><label>Nom<input id="a-n" maxlength="60"></label><div class="grid" style="margin-top:14px"><label>Énergie (kcal)<input id="a-k" inputmode="decimal"></label><label>Dont sucres (g)<input id="a-s" inputmode="decimal"></label><label>Dont saturés (g)<input id="a-a" inputmode="decimal"></label><label>Protéines (g)<input id="a-p" inputmode="decimal"></label><label>Fibres (g)<input id="a-f" inputmode="decimal"></label><label>Ta portion (g)<input id="a-g" inputmode="decimal" value="100"></label></div><p class="err" id="a-err" role="alert" style="margin-top:14px"></p><button class="go">Voir les points</button></form>`,
+  custom: () => head('Saisir une étiquette') + `<form class="in" data-form="custom" novalidate><p class="mute">Recopie la colonne « pour 100 g ». Les fibres peuvent rester vides.</p><label>Nom<input id="a-n" maxlength="60"></label><div class="grid" style="margin-top:14px"><label>Énergie (kcal)<input id="a-k" inputmode="decimal"></label><label>Dont sucres (g)<input id="a-s" inputmode="decimal"></label><label>Dont saturés (g)<input id="a-a" inputmode="decimal"></label><label>Protéines (g)<input id="a-p" inputmode="decimal"></label><label>Fibres (g)<input id="a-f" inputmode="decimal"></label><label>Ta portion (g)<input id="a-g" inputmode="decimal" value="100"></label></div><label class="veg"><input id="a-sp" type="checkbox">Se dose à la cuillère (sauce, sucre, huile…)</label><p class="err" id="a-err" role="alert" style="margin-top:14px"></p><button class="go">Voir les points</button></form>`,
   move: o => head('Bouger') + `<div class="in">${o.s ? `<div class="chips"><button data-act="unsport">${esc(SPORTS.find(x => x.id === o.s).n)} (changer)</button></div><div class="chips">${['Doux', 'Modéré', 'Intense'].map((n, i) => `<button data-act="lvl" data-v="${i}" aria-pressed="${o.l === i}">${n}</button>`).join('')}</div><label>Durée (minutes)<input id="min" inputmode="numeric" value="${esc(o.min)}"></label><div class="chips" style="margin-top:10px">${[20, 30, 45, 60, 90].map(x => `<button data-act="mins" data-v="${x}">${x}</button>`).join('')}</div><div class="sim"><span class="num" id="m-p">0</span><p id="m-t" style="margin:0"></p></div><button class="go" data-act="addsport">Ajouter</button>` : `<input id="sq" type="search" placeholder="Chercher un sport" aria-label="Chercher un sport" autocomplete="off"><div id="sres">${sports('')}</div>`}</div>`,
   weigh: o => head('Me peser') + `<form class="in" data-form="weigh" novalidate><p class="mute">Le matin à jeun, une à trois fois par semaine suffit.</p><div class="grid"><label>Poids (kg)<input id="w-kg" inputmode="decimal"></label><label>Tour de taille (cm)<input id="w-wa" inputmode="decimal" placeholder="Facultatif"></label></div><label style="margin-top:14px">Date<input id="w-d" type="date" value="${esc(o.d)}" max="${today()}"></label><p class="err" id="w-err" role="alert" style="margin-top:14px"></p><button class="go">Enregistrer</button></form>`,
   steps: () => head('Pas du jour') + `<form class="in" data-form="steps"><label>Nombre de pas<input id="st" inputmode="numeric" value="${day(S.day).steps || ''}"></label><button class="go" style="margin-top:14px">Enregistrer</button></form>`,
-  recipe: o => { const r = findR(o.id), p = E.recipePoints(r); return head(r.n) + `<div class="in"><div class="sim"><span class="num">${p}</span><p id="r-t" style="margin:0"></p></div><div class="chips"><button data-act="favrecipe" aria-pressed="${isFav(r.id)}">${isFav(r.id) ? 'Dans tes favorites' : 'Mettre en favorite'}</button><button data-act="editrecipe">${r.perso ? 'Modifier' : 'Adapter à ma façon'}</button>${r.perso ? '<button data-act="delrecipe">Supprimer</button>' : ''}</div><h3>${r.por > 1 ? `Pour une part sur ${r.por}` : 'Pour une personne'}</h3>${r.ing.map(i => `<div class="row" style="min-height:44px"><div>${esc(i.n)}</div><span>${nf(i.g, 0)} g</span></div>`).join('')}<h3 style="margin:20px 0 8px">Préparation, ${nf(r.min, 0)} min</h3>${r.st.length ? `<ol style="padding-left:20px;margin:0 0 20px">${r.st.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : '<p class="mute">Aucune étape notée.</p>'}${mealChips(o.m)}<button class="go" data-act="addrecipe">Ajouter au journal d’aujourd’hui</button><button class="alt" style="width:100%;margin-top:10px" data-act="shop">Mettre dans les courses</button></div>`; },
+  recipe: o => { const r = findR(o.id), p = E.recipePoints(r); return head(r.n) + `<div class="in"><div class="sim"><span class="num">${p}</span><p id="r-t" style="margin:0"></p></div><div class="chips"><button data-act="favrecipe" aria-pressed="${isFav(r.id)}">${isFav(r.id) ? 'Dans tes favorites' : 'Mettre en favorite'}</button><button data-act="editrecipe">${r.perso ? 'Modifier' : 'Adapter à ma façon'}</button>${r.perso ? '<button data-act="delrecipe">Supprimer</button>' : ''}</div><h3>${r.por > 1 ? `Pour une part sur ${r.por}` : 'Pour une personne'}</h3>${r.ing.map(i => `<div class="row" style="min-height:44px"><div>${esc(i.n)}</div><span>${qty(i, i.g)}</span></div>`).join('')}<h3 style="margin:20px 0 8px">Préparation, ${nf(r.min, 0)} min</h3>${r.st.length ? `<ol style="padding-left:20px;margin:0 0 20px">${r.st.map(s => `<li>${esc(s)}</li>`).join('')}</ol>` : '<p class="mute">Aucune étape notée.</p>'}<h3 style="margin:0 0 8px">Pour quels jours ?</h3>${dayChips(o.ds)}${mealChips(o.m)}<button class="go" data-act="addrecipe">Ajouter au journal</button><button class="alt" style="width:100%;margin-top:10px" data-act="shop">Mettre dans les courses</button><p class="mute" id="r-c" style="margin-top:8px"></p></div>`; },
+  copymeal: o => { const fs = day(o.d).foods.filter(f => f.m === o.m); return head('Copier ce repas') + `<div class="in"><p><b>${MEALS[o.m]}</b>, ${pl(fs.reduce((a, f) => a + f.pts, 0))} : ${esc(fs.map(f => f.n).join(', '))}</p><h3 style="margin:0 0 8px">Pour quels jours ?</h3>${dayChips(o.ds, o.d)}<p class="err" id="t-err" role="alert"></p><button class="go" data-act="docopy">Copier</button></div>`; },
   redit: o => { const r = o.r; return head(r.id ? 'Modifier ma recette' : 'Ma recette') + `<div class="in"><label>Nom<input id="r-n" maxlength="80" value="${esc(r.n)}"></label><div class="grid" style="margin-top:14px"><label>Moment<select id="r-ty">${opt(Object.entries(TYPES), r.t)}</select></label><label>Durée (min)<input id="r-min" inputmode="numeric" value="${esc(r.min)}"></label><label>Nombre de parts<input id="r-por" inputmode="numeric" value="${esc(r.por)}"></label></div><label class="veg"><input id="r-veg" type="checkbox" ${r.veg ? 'checked' : ''}>Recette végétarienne</label>
-<h3 style="margin:18px 0 4px">Ingrédients, pour toutes les parts</h3>${r.ing.map((i, k) => `<div class="row"><div>${esc(i.n)}</div><input id="ri-${k}" class="qty" inputmode="decimal" aria-label="Quantité de ${esc(i.n)} en grammes" value="${esc(String(i.g).replace('.', ','))}"><span>g</span><button data-act="ingdel" data-v="${k}" aria-label="Retirer ${esc(i.n)}">×</button></div>`).join('') || '<p class="mute">Cherche un ingrédient ci-dessous pour l’ajouter.</p>'}
+<h3 style="margin:18px 0 4px">Ingrédients, pour toutes les parts</h3>${r.ing.map((i, k) => `<div class="row"><div>${esc(i.n)}${spoon(i) ? `<span class="spn"><button class="alt" data-act="ingspoon" data-v="${k}-0" aria-label="Ajouter une cuillère à soupe de ${esc(i.n)}">+1 c. à s.</button><button class="alt" data-act="ingspoon" data-v="${k}-1" aria-label="Ajouter une cuillère à café de ${esc(i.n)}">+1 c. à c.</button></span>` : ''}</div><input id="ri-${k}" class="qty" inputmode="decimal" aria-label="Quantité de ${esc(i.n)} en grammes" value="${esc(String(i.g).replace('.', ','))}"><span>g</span><button data-act="ingdel" data-v="${k}" aria-label="Retirer ${esc(i.n)}">×</button></div>`).join('') || '<p class="mute">Cherche un ingrédient ci-dessous pour l’ajouter.</p>'}
 <input id="iq" type="search" placeholder="Ajouter un ingrédient" aria-label="Chercher un ingrédient à ajouter" autocomplete="off" style="margin-top:12px"><div id="ires"></div><button class="alt" style="width:100%;margin-top:10px" data-act="ingcustom">Ingrédient absent : saisir l’étiquette</button>
 <label style="margin-top:18px">Préparation, une étape par ligne<textarea id="r-st" rows="5" maxlength="4000">${esc(r.st)}</textarea></label><div class="sim"><span class="num" id="r-p">0</span><p style="margin:0" id="r-pt"></p></div><p class="err" id="r-err" role="alert"></p><button class="go" data-act="saverecipe">Enregistrer la recette</button></div>`; },
   text: o => head(o.t) + `<form class="in" data-form="${o.form || ''}"><p>${esc(o.p)}</p>${o.area ? `<textarea id="tx" aria-label="Données" style="width:100%;height:220px;font:14px monospace;background:var(--bg);color:inherit;border:1.5px solid var(--line);border-radius:12px;padding:10px" ${o.v ? 'readonly' : ''}>${esc(o.v || '')}</textarea>` : ''}${o.name ? '<label>Nom<input id="fm" maxlength="60"></label>' : ''}<p class="err" id="t-err" role="alert" style="margin-top:10px"></p>${o.btn ? `<button class="go">${esc(o.btn)}</button>` : ''}</form>`
 };
 const sports = q => { const w = plain(q); return SPORTS.filter(s => plain(s.n).includes(w)).map(s => `<button class="row" data-act="sport" data-v="${esc(s.id)}"><span>${esc(s.n)}</span></button>`).join('') || '<p class="mute">Aucun sport trouvé. Choisis le plus proche en effort.</p>'; };
+const worst = ds => ds.reduce((a, d) => dayState(d).left < dayState(a).left ? d : a, ds[0] || today());
 const leftTxt = (l, m, p, old) => {
   if (m !== 'cheat' && l >= 0) return `Il te restera <b>${pl(l)}</b> pour la journée.`;
-  const d = S.sheet?.k === 'recipe' ? today() : S.day, need = m === 'cheat' ? p : Math.min(p, -l), back = !old ? 0 : old.m === 'cheat' ? old.pts : Math.min(old.pts, Math.max(0, -dayState(d).left)), rl = Math.max(0, reserveLeft(d) + back);
+  const d = S.sheet?.k === 'recipe' ? worst(S.sheet.ds) : S.day, need = m === 'cheat' ? p : Math.min(p, -l), back = !old ? 0 : old.m === 'cheat' ? old.pts : Math.min(old.pts, Math.max(0, -dayState(d).left)), rl = Math.max(0, reserveLeft(d) + back);
   return need <= rl ? `<b>${pl(need)}</b> ${need > 1 ? 'viendront' : 'viendra'} de ta réserve cheat meal.` : rl ? `<b>${pl(rl)}</b> de ta réserve cheat meal, puis <b>${pl(need - rl)}</b> au-delà.` : `<b>${pl(need)}</b> au-delà : la réserve de la semaine est déjà utilisée.`;
 };
 /* Simulateur : effet d’un ajout avant de valider */
 function live() {
   const o = S.sheet; if (!o) return;
-  if (o.k === 'food') { const g = num('g'), p = g > 0 ? E.foodPoints(o.f, g) : 0, old = o.i ? day(S.day).foods.find(x => x.i === o.i) : null; o.g = $('#g').value; $('#g-p').textContent = p; $('#g-t').innerHTML = leftTxt(dayState(S.day).left + (old && old.m !== 'cheat' ? old.pts : 0) - p, o.m, p, old); }
-  if (o.k === 'recipe') { const p = E.recipePoints(findR(o.id)); $('#r-t').innerHTML = leftTxt(dayState(today()).left - p, o.m, p); }
+  if (o.k === 'food') { const g = num('g'), p = g > 0 ? E.foodPoints(o.f, g) : 0, old = o.i ? day(S.day).foods.find(x => x.i === o.i) : null; o.g = $('#g').value; if (spoon(o.f)) (o.sp || toSpoons(o.f, g)).forEach((n, k) => { $('#sp-' + k).textContent = n ? half(n) : '0'; }); $('#g-p').textContent = p; $('#g-t').innerHTML = leftTxt(dayState(S.day).left + (old && old.m !== 'cheat' ? old.pts : 0) - p, o.m, p, old); }
+  if (o.k === 'recipe') { const p = E.recipePoints(findR(o.id)); const d = worst(o.ds), n = o.ds.length; $('#r-t').innerHTML = (n > 1 ? `Sur ${n} jours. Le plus chargé, ${esc(dayName(d).toLowerCase())} : ` : d !== today() ? `${esc(dayName(d))} : ` : '') + leftTxt(dayState(d).left - p, o.m, p); $('#r-c').textContent = n > 1 ? `Les courses seront comptées pour ${Math.max(n, findR(o.id).por || 1)} parts.` : ''; }
   if (o.k === 'redit') { syncR(); const n = Math.max(1, Math.round(n0(o.r.por))); $('#r-p').textContent = E.recipePoints({ing: o.r.ing.map(i => ({...i, g: i.g / n}))}); $('#r-pt').textContent = n > 1 ? `points par part, pour ${n} parts` : 'points pour la recette entière'; }
   if (o.k === 'move' && o.s) { const r = sportCalc(); o.min = $('#min').value; $('#m-p').textContent = '+' + r.pts; $('#m-t').textContent = `Environ ${r.kcal} kcal en plus de ta dépense de repos. Points à utiliser le jour même.`; }
 }
@@ -225,7 +244,7 @@ const sportCalc = () => { const o = S.sheet, m = num('min'); return m > 0 && m <
 function charts() {
   const cw = $('#cw'); if (!cw) return; const p = profile();
   window.Charts.weight(cw, {points: E.trend(weights()), goal: p.goal, start: planDoc().startKg || p.kg});
-  const wk = E.week(S.week || today()); window.Charts.week($('#cs'), {days: wk.map(d => { const s = dayState(d); return {d, eaten: s.eaten, sport: s.sport}; }), daily: budget(wk[0]).daily});
+  const wk = E.week(S.week || today()); window.Charts.week($('#cs'), {days: wk.map(d => { const s = d > today() ? {eaten: 0, sport: 0} : dayState(d); return {d, eaten: s.eaten, sport: s.sport}; }), daily: budget(wk[0]).daily});
 }
 function render() {
   dirty = false; const p = profile(), nav = $('nav'); nav.hidden = !p; S.day ||= today();
@@ -246,27 +265,38 @@ function revert(d, b, a) {
   if (a.steps !== b.steps) c.steps = b.steps;
   saveDay(d, c);
 }
+function changeDays(ds, fn, msg) {
+  const done = ds.map(d => { const before = copy(day(d)), x = copy(before); fn(x); saveDay(d, x); return [d, before, x]; });
+  close(); render(); toast(msg, () => done.forEach(a => revert(...a)));
+}
 function change(d, fn, msg) { const before = copy(day(d)), x = copy(before); fn(x); saveDay(d, x); close(); render(); if (msg) toast(msg, () => revert(d, before, x)); }
-const entry = (f, g, m) => ({i: uid(), m, n: f.n, g, pts: E.foodPoints(f, g), x: {id: f.id, n: f.n, k: f.k, s: f.s, a: f.a, p: f.p, f: f.f, z: f.z || 0, u: f.u || []}});
+const entry = (f, g, m) => ({i: uid(), m, n: f.n, g, pts: E.foodPoints(f, g), x: {id: f.id, n: f.n, k: f.k, s: f.s, a: f.a, p: f.p, f: f.f, z: f.z || 0, u: f.u || [], ...(f.sp ? {sp: true} : {})}});
 const openFood = (f, g, m, i) => show({k: 'food', f: {...f, u: f.u || []}, g: g ?? portion(f)[1], m, i});
 const clone = (fs, m) => fs.map(f => ({...copy(f), i: uid(), m}));
 
 const ACT = {
   tab: v => { formTouched = false; toastEl.style.display = 'none'; S.tab = v; S.day = today(); S.week = null; render(); scrollTo(0, 0); },
-  day: v => { const d = E.addDays(S.day, +v); if (d <= today()) { S.day = d; render(); } },
+  day: v => { const d = E.addDays(S.day, +v); if (d <= maxDay()) { S.day = d; render(); } },
   week: v => { const d = E.addDays(S.week || today(), +v); if (E.week(d)[0] <= today()) { S.week = d; render(); } },
   eat: () => show({k: 'eat', m: autoMeal(), q: ''}), move: () => show({k: 'move'}), weigh: () => show({k: 'weigh', d: today(), short: true}), steps: () => show({k: 'steps', short: true}),
   close: leave, meal: v => { const o = S.sheet; o.m = v; sheet.querySelectorAll('[data-act=meal]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); if (o.k === 'eat') $('#res').innerHTML = results($('#q').value); live(); },
   custom: () => show({k: 'custom', m: S.sheet.m}),
   pick: v => { const f = allFoods().find(x => x.id === v) || favs().map(x => x.food).find(x => x && x.id === v); if (f) openFood(f, null, S.sheet.m); },
   again: v => { for (let i = 0; i < 30; i++) { const f = day(E.addDays(today(), -i)).foods.find(x => x.i === v); if (f) return openFood(f.x, f.g, S.sheet.m); } },
-  unit: v => { $('#g').value = v; live(); }, mins: v => { $('#min').value = v; live(); },
+  unit: v => { S.sheet.sp = null; $('#g').value = v; live(); },
+  spoon: v => {
+    const o = S.sheet, s = spoon(o.f), k = +v[0], c = o.sp || toSpoons(o.f, num('g')), n = c[k];
+    c[k] = v[1] === '+' ? (n === .5 ? 1 : Math.min(20, n + 1)) : n > 1 ? n - 1 : n === 1 ? .5 : 0;
+    o.sp = c; $('#g').value = String(Math.round((c[0] * s[0] + c[1] * s[1]) * 10) / 10).replace('.', ','); live();
+  },
+  ingspoon: v => { const [k, c] = v.split('-').map(Number), i = S.sheet.r.ing[k], x = $('#ri-' + k), g = num('ri-' + k); x.value = String(Math.round(((g > 0 ? g : 0) + spoon(i)[c]) * 10) / 10).replace('.', ','); live(); },
+ mins: v => { $('#min').value = v; live(); },
   addfood: () => { const o = S.sheet, g = num('g'); if (!(g > 0 && g <= 5000)) return toast('Indique une quantité entre 1 et 5 000 g.'); const e = entry(o.f, g, o.m); change(S.day, x => x.foods.push(e), `Ajouté : ${o.f.n}, ${pl(e.pts)}`); },
   edit: v => { const f = day(S.day).foods.find(x => x.i === v); if (!f) return; f.x ? openFood(f.x, f.g, f.m, f.i) : show({k: 'fixed', f, m: f.m, i: f.i, short: true}); },
   savefood: () => { const o = S.sheet, g = num('g'); if (!(g > 0 && g <= 5000)) return toast('Indique une quantité entre 1 et 5 000 g.'); change(S.day, x => { const k = x.foods.findIndex(f => f.i === o.i); if (k >= 0) x.foods[k] = {...entry(o.f, g, o.m), i: o.i}; }, 'Modifié'); },
   savefixed: () => { const o = S.sheet; change(S.day, x => { const f = x.foods.find(f => f.i === o.i); if (f) f.m = o.m; }, 'Modifié'); },
   delfood: () => { const o = S.sheet; change(S.day, x => { x.foods = x.foods.filter(f => f.i !== o.i); }, 'Supprimé du journal'); },
-  yesterday: () => { const m = S.sheet.m, y = day(E.addDays(S.day, -1)).foods.filter(f => f.m === m); change(S.day, x => x.foods.push(...clone(y, m)), 'Repas d’hier recopié'); },
+  yesterday: () => { const m = S.sheet.m, y = day(E.addDays(S.day, -1)).foods.filter(f => f.m === m); change(S.day, x => x.foods.push(...clone(y, m)), 'Repas de la veille recopié'); },
   addmeal: v => { const m = S.sheet.m, f = St.get(v); if (f) change(S.day, x => x.foods.push(...clone(f.items, m)), 'Ajouté : ' + f.n); },
   favmeal: v => show({k: 'text', t: 'Garder ce repas', p: 'Tu pourras l’ajouter en un geste la prochaine fois.', name: true, form: 'favmeal', m: v, btn: 'Enregistrer', short: true}),
   fav: () => { const o = S.sheet, x = favs().find(q => q.food && q.food.id === o.f.id); o.g = $('#g').value; if (x) St.del(x.id); else St.put('f-' + uid(), {food: copy(o.f)}); show(o); },
@@ -279,7 +309,7 @@ const ACT = {
   water: v => { const x = copy(day(S.day)); x.water = Math.max(0, Math.min(40, x.water + +v)); saveDay(S.day, x); render(); },
   delw: v => { const w = St.get('p-' + v); St.del('p-' + v); render(); toast('Pesée supprimée', () => St.put('p-' + v, copy({d: w.d, kg: w.kg, waist: w.waist ?? null}))); },
   sub: v => { toastEl.style.display = 'none'; S.sub = v; render(); }, rf: v => { S.rf = S.rf === v ? '' : v; S.rq = ''; render(); }, rtype: v => { S.rf = ''; S.rq = ''; S.rtype = v; render(); }, fit: () => { S.fit = !S.fit; render(); }, veg: () => { S.veg = !S.veg; render(); },
-  recipe: v => { const r = findR(v); show({k: 'recipe', id: v, m: r.t === 'petit-dej' ? 'pd' : r.t === 'collation' ? 'col' : autoMeal() === 'din' ? 'din' : 'dej'}); },
+  recipe: v => { const r = findR(v); show({k: 'recipe', id: v, ds: [today()], m: r.t === 'petit-dej' ? 'pd' : r.t === 'collation' ? 'col' : autoMeal() === 'din' ? 'din' : 'dej'}); },
   newrecipe: () => show({k: 'redit', r: {n: '', t: S.rtype, veg: false, min: 20, por: 1, ing: [], st: ''}}),
   editrecipe: () => { const r = findR(S.sheet.id); show({k: 'redit', r: {id: r.perso ? r.id : null, n: r.perso ? r.n : r.n + ' (ma version)', t: r.t, veg: !!r.veg, min: r.min, por: r.por || 1, ing: copy(r.full || r.ing), st: r.st.join('\n'), o0: r.perso ? St.get(r.id) : null}}); },
   favrecipe: () => { const o = S.sheet, k = 'q-' + o.id; St.get(k) ? St.del(k) : St.put(k, {rid: o.id}); show(o); render(); },
@@ -295,8 +325,11 @@ const ACT = {
     St.put(id, doc);
     close(); S.tab = 'repas'; S.sub = 'idees'; S.rf = 'mes'; S.rq = ''; render(); toast('Recette enregistrée');
   },
-  addrecipe: () => { const o = S.sheet, r = findR(o.id), p = E.recipePoints(r); change(today(), x => x.foods.push({i: uid(), m: o.m, n: r.n, pts: p}), `Ajouté : ${r.n}, ${pl(p)}`); },
-  shop: () => { const r = findR(S.sheet.id), it = copy((St.get('courses') || {}).items || []); for (const i of r.full || r.ing) { const e = it.find(x => x.n === i.n && !x.ok); e ? e.g = (e.g || 0) + i.g : it.push({i: uid(), n: i.n, g: i.g, r: i.r, ok: false}); } St.put('courses', {items: it}); close(); render(); toast(r.por > 1 ? `Ingrédients ajoutés aux courses, pour ${r.por} parts` : 'Ingrédients ajoutés aux courses'); },
+  addrecipe: () => { const o = S.sheet, r = findR(o.id), p = E.recipePoints(r), n = o.ds.length; if (!n) return toast('Choisis au moins un jour.'); changeDays(o.ds, x => x.foods.push({i: uid(), m: o.m, n: r.n, pts: p}), `Ajouté : ${r.n}, ${pl(p)}${n > 1 ? ` par jour sur ${n} jours` : o.ds[0] === today() ? '' : ', ' + dayName(o.ds[0]).toLowerCase()}`); },
+  pday: v => { if ($('#t-err')) $('#t-err').textContent = ''; const o = S.sheet, k = o.ds.indexOf(v); k >= 0 ? o.ds.splice(k, 1) : o.ds.push(v); o.ds.sort(); sheet.querySelectorAll('[data-act=pday]').forEach(b => b.setAttribute('aria-pressed', o.ds.includes(b.dataset.v))); live(); },
+  copymeal: v => show({k: 'copymeal', m: v, d: S.day, ds: S.day <= today() ? [E.addDays(today(), S.day < today() ? 0 : 1)] : [], short: true}),
+  docopy: () => { const o = S.sheet, fs = day(o.d).foods.filter(f => f.m === o.m), n = o.ds.length; if (!n) return $('#t-err').textContent = 'Choisis au moins un jour.'; changeDays(o.ds, x => x.foods.push(...clone(fs, o.m)), n > 1 ? `Repas copié sur ${n} jours` : `Repas copié : ${dayName(o.ds[0]).toLowerCase()}`); },
+  shop: () => { const r = findR(S.sheet.id), it = copy((St.get('courses') || {}).items || []); const n = Math.max(1, S.sheet.ds.length, r.por || 1); for (const i of r.ing) { const g = Math.round(i.g * n * 10) / 10, e = it.find(x => x.n === i.n && !x.ok); e ? e.g = (e.g || 0) + g : it.push({i: uid(), n: i.n, g, r: i.r, ok: false}); } St.put('courses', {items: it}); close(); render(); toast(n > 1 ? `Ingrédients ajoutés aux courses, pour ${n} parts` : 'Ingrédients ajoutés aux courses'); },
   cdone: () => { const it = St.get('courses').items; if (!it.some(x => x.ok)) return toast('Aucun article coché.'); const b = copy(it); St.put('courses', {items: copy(it.filter(x => !x.ok))}); render(); toast('Articles cochés retirés', () => St.put('courses', {items: [...copy((St.get('courses') || {}).items || []), ...b.filter(x => x.ok)]})); },
   call: () => { const it = copy(St.get('courses').items), v = !it.every(x => x.ok); it.forEach(x => { x.ok = v; }); St.put('courses', {items: it}); render(); },
   ccopy: () => clip(St.get('courses').items.filter((x, i, l) => !x.ok || l.every(y => y.ok)).map(x => `${x.n}${x.g ? `, ${Math.round(x.g)} g` : ''}`).join('\n'), 'Liste copiée'),
@@ -320,7 +353,7 @@ const FORM = {
     St.put('plan', pd); document.activeElement?.blur(); S.tab = 'jour'; S.day = t; render(); scrollTo(0, 0); toast(now ? `${pl(pd.weeks[mon].daily)} par jour et ${pd.weeks[mon].reserve} en réserve` : 'Profil enregistré. Le nouveau budget commence lundi.');
   },
   custom: () => {
-    const n = $('#a-n').value.trim(), z = id => { const v = num(id); return Number.isNaN(v) ? 0 : v; }, f = {id: 'a-' + uid(), n, k: num('a-k'), s: z('a-s'), a: z('a-a'), p: z('a-p'), f: z('a-f'), z: 0}, g = num('a-g');
+    const n = $('#a-n').value.trim(), z = id => { const v = num(id); return Number.isNaN(v) ? 0 : v; }, f = {id: 'a-' + uid(), n, k: num('a-k'), s: z('a-s'), a: z('a-a'), p: z('a-p'), f: z('a-f'), z: 0, ...($('#a-sp').checked ? {sp: true} : {})}, g = num('a-g');
     const bad = !n ? 'Donne un nom à cet aliment.' : !(f.k >= 0 && f.k <= 900) ? 'L’énergie doit être en kcal pour 100 g, entre 0 et 900.' : [f.s, f.a, f.p, f.f].some(x => x < 0 || x > 100) || f.s + f.a + f.p + f.f > 101 ? 'Vérifie les grammes : ils dépassent 100 g pour 100 g.' : !(g > 0 && g <= 5000) ? 'Indique ta portion en grammes.' : '';
     if (bad) return $('#a-err').textContent = bad; f.u = [['Ma portion', g]]; const m = S.sheet.m; const {id, ...body} = f; St.put(id, body); if (S.sheet.back) { const b = S.sheet.back; b.ing.push(ingOf(f, g)); return show({k: 'redit', r: b}); } openFood({...f, perso: true}, g, m);
   },
@@ -338,7 +371,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-act]
 document.addEventListener('submit', e => { e.preventDefault(); FORM[e.target.dataset.form]?.(); });
 document.addEventListener('input', e => {
   const i = e.target.id; if (e.target.closest('[data-form=profil]')) formTouched = true;
-  if (i === 'q') { S.sheet.q = e.target.value; $('#res').innerHTML = results(e.target.value); } else if (i === 'rq') { S.rq = e.target.value; $('#rres').innerHTML = recipeList(); } else if (i === 'iq') $('#ires').innerHTML = searchFoods(e.target.value).slice(0, 8).map(f => `<button class="row" data-act="ingadd" data-v="${esc(f.id)}"><span>${esc(f.n)}</span><span aria-hidden="true">Ajouter</span></button>`).join(''); else if (S.sheet?.k === 'redit') live(); else if (i === 'sq') $('#sres').innerHTML = sports(e.target.value); else if (i === 'g' || i === 'min') live();
+  if (i === 'q') { S.sheet.q = e.target.value; $('#res').innerHTML = results(e.target.value); } else if (i === 'rq') { S.rq = e.target.value; $('#rres').innerHTML = recipeList(); } else if (i === 'iq') $('#ires').innerHTML = searchFoods(e.target.value).slice(0, 8).map(f => `<button class="row" data-act="ingadd" data-v="${esc(f.id)}"><span>${esc(f.n)}</span><span aria-hidden="true">Ajouter</span></button>`).join(''); else if (S.sheet?.k === 'redit') live(); else if (i === 'sq') $('#sres').innerHTML = sports(e.target.value); else if (i === 'g' || i === 'min') { if (i === 'g') S.sheet.sp = null; live(); }
 });
 document.addEventListener('change', e => { const c = e.target.dataset?.c; if (c) { const it = copy(St.get('courses').items), x = it.find(q => q.i === c); if (x) x.ok = e.target.checked; St.put('courses', {items: it}); const b = $('[data-act=call]'); if (b) b.textContent = allTxt(it); } });
 view.addEventListener('focusout', () => setTimeout(() => { if (dirty && !busy()) render(); }));
